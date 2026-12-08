@@ -502,10 +502,20 @@ export const register: Register = on => {
     const Svg = e.surface === 'desktop' || e.surface === 'mobile' ? $.ui.resolve(e).Svg : undefined
     const columns = e.props.bodyColumns
     const isWide = columns >= TWO_COLUMNS
+    // About how many cells a column holds; the layout itself splits the pane.
     const columnWidth = isWide ? Math.floor((columns - COLUMN_GAP) / 2) : columns
+    // Cells left for a hover line after the square, name, gaps and count; the
+    // line is cut there too, so it ends with an ellipsis rather than mid-letter.
+    const aboutRoom = (r: Line) =>
+      columnWidth - (markWidth + 1) - r.name.length - (r.aside ? r.aside.length + 3 : 0) - 2 - r.figure.length - 3
     // The square and the space after it, in cells; rows under a group header
     // start where the header's name does.
     const markWidth = Svg ? 2 : 1
+    // Two equal columns that fit the pane, whatever a cell measures: each
+    // starts from nothing and grows to half.
+    const columnSize = isWide
+      ? { flexGrow: 1, flexShrink: 1, width: 0, minWidth: 0 }
+      : { width: '100%', minWidth: 0 }
 
     const mark = (hue: string | undefined, alt: string) => (
       <Box width={markWidth} flexShrink={0}>
@@ -515,11 +525,14 @@ export const register: Register = on => {
 
     // A row: square, name, its plugin in grey, the count on the right. Hovered,
     // it tints and its one-line description shows between name and count.
+    // Every box that may shrink says so (minWidth 0, overflow hidden): a long
+    // line is then cut at its own column, never pushed into the next one.
     const row = (r: Line) => (
-      <Box key={r.key} flexDirection="column" paddingX={1} marginX={-1} hover={{ backgroundColor: HOVER }}>
-        <Box gap={1}>
+      <Box key={r.key} flexDirection="column" paddingX={1} marginX={-1} minWidth={0}
+           hover={{ backgroundColor: HOVER }}>
+        <Box gap={1} minWidth={0}>
           {mark(r.hue, r.kindName ?? r.name)}
-          <Box flexGrow={1} flexShrink={1} gap={2}>
+          <Box flexGrow={1} flexShrink={1} minWidth={0} overflow="hidden" gap={2}>
             <Box flexShrink={0}>
               <Text>
                 {r.name}
@@ -527,17 +540,19 @@ export const register: Register = on => {
               </Text>
             </Box>
             {r.about && (
-              <Box display="none" hover={{ display: 'flex' }} flexShrink={1}>
+              <Box display="none" hover={{ display: 'flex' }} flexShrink={1} minWidth={0} overflow="hidden">
                 <Text dimColor wrap="truncate-end">
-                  {r.about}
+                  {fit(r.about, aboutRoom(r))}
                 </Text>
               </Box>
             )}
           </Box>
-          <Text dimColor>{r.figure}</Text>
+          <Box flexShrink={0}>
+            <Text dimColor>{r.figure}</Text>
+          </Box>
         </Box>
         {r.detail && (
-          <Box paddingLeft={markWidth + 1}>
+          <Box paddingLeft={markWidth + 1} minWidth={0} overflow="hidden">
             <Text dimColor wrap="truncate-end">
               {r.detail}
             </Text>
@@ -598,7 +613,7 @@ export const register: Register = on => {
       })
     }
     const replyColumn = (
-      <Box key="reply" flexDirection="column" width={columnWidth}>
+      <Box key="reply" flexDirection="column" {...columnSize}>
         {head(last.isRunning ? 'This reply' : 'Last reply', replyCalls, segmentsOf(last.items, last.builtins))}
         <Box flexDirection="column" paddingTop={1}>
           {replyRows.length === 0 ? <Text dimColor>Nothing yet</Text> : replyRows.map(row)}
@@ -642,7 +657,7 @@ export const register: Register = on => {
     ]
     const chatCalls = uses(all) + sum(chatBuiltins)
     const chatColumn = (
-      <Box key="chat" flexDirection="column" width={columnWidth}>
+      <Box key="chat" flexDirection="column" {...columnSize}>
         {head('This chat', chatCalls, segmentsOf(all, chatBuiltins))}
         <Box flexDirection="column" paddingTop={1} gap={1}>
           {groups.length === 0 ? <Text dimColor>Nothing yet</Text> : groups}
@@ -651,7 +666,7 @@ export const register: Register = on => {
     )
 
     return (
-      <Box flexDirection={isWide ? 'row' : 'column'} gap={isWide ? COLUMN_GAP : 2} width={columns}>
+      <Box flexDirection={isWide ? 'row' : 'column'} gap={isWide ? COLUMN_GAP : 2} width="100%" minWidth={0}>
         {replyColumn}
         {chatColumn}
       </Box>
@@ -674,6 +689,10 @@ type Line = {
 }
 
 type Segment = { hue: string; label: string; n: number }
+
+/** A text cut to a number of cells, with an ellipsis; nothing when there is no room. */
+const fit = (text: string, room: number) =>
+  room < 8 ? '' : text.length <= room ? text : `${text.slice(0, room - 1).trimEnd()}…`
 
 /** Most used first; ties keep the order they were first used in. */
 const byCount = (list: readonly Use[]): Use[] => [...list].sort((a, b) => b.count - a.count)

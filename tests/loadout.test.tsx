@@ -110,7 +110,7 @@ test('hovering a row shows what it is, in one sentence', async ($, on) => {
   await $.tool.call({ tool: 'Bash', command: 'ls' })
   await $.turn.complete({ ...done, turnId: 't1' })
 
-  const ui = await $.ui.mount({ ...pane(), surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(140), surface: 'desktop' })
   const text = await drawn(ui)
   // A subagent's own listing, a built-in tool's description, a model's line for a server.
   expect(text).toContain('Answers questions about Claude Code.')
@@ -122,6 +122,15 @@ test('hovering a row shows what it is, in one sentence', async ($, on) => {
     (box.props as { display?: string }).display === 'none')
   expect(card).toBeTruthy()
   await ui.unmount()
+
+  // In a narrow pane a long line is cut with an ellipsis, inside its row.
+  const narrow = await $.ui.mount({ ...pane(40), surface: 'desktop' })
+  expect(await narrow.find({ type: 'Text', text: /^Answers quest\S*…$/ })).toBeTruthy()
+  const clipped = (await narrow.findAll({ type: 'Box' })).filter(box =>
+    (box.props as { display?: string; overflow?: string }).display === 'none' &&
+    (box.props as { overflow?: string }).overflow === 'hidden')
+  expect(clipped.length).toBeGreaterThan(0)
+  await narrow.unmount()
 })
 
 test('a new reply starts empty; the chat total keeps every reply', async ($, on) => {
