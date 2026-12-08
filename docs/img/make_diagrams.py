@@ -158,78 +158,105 @@ class Svg:
             encoding="utf-8")
 
 
-HUES = {"skill": "#d97757", "mcp": "#6a9bcc", "agent": "#9b87c9", "none": "#9a978e"}
+HUES = {"skill": "#d97757", "mcp": "#6a9bcc", "agent": "#9b87c9", "plugin": "#b5b2a8", "builtin": "#8f8f8f"}
 
 
 def loadout():
-    """The row above the message box, and the side pane, one row hovered."""
-    s = Svg(880, 440, "The row above the message box lists the last reply's skill, MCP server and "
-                      "subagent; the side pane shows them with counts for the chat.")
+    """The side pane, wide, one row hovered; under it the row above the message box."""
+    W, H = 960, 600
+    s = Svg(W, H, "The side pane lists the last reply beside the whole chat, with a one-line "
+                  "description on the hovered row; the row above the message box names the last reply.")
 
     def square(x, y, hue):
-        s.parts.append(f'<rect x="{x}" y="{y - 9}" width="8" height="8" rx="1.5" fill="{HUES[hue]}"/>')
+        s.parts.append(f'<rect x="{x}" y="{y - 10}" width="11" height="11" rx="2" fill="{HUES[hue]}"/>')
 
-    # -- left: the end of the chat, the row, the message box
-    L, LW = 24, 456
-    for y, w in ((48, 360), (64, 392), (80, 300), (112, 376), (128, 340), (144, 212)):
-        s.parts.append(f'<rect class="mut" opacity="0.22" x="{L}" y="{y}" width="{w}" height="6" rx="3"/>')
-    s.text(L, 340, "Last reply", 12, "sans", "mut")
+    def bar(x, y, w, parts):
+        s.parts.append(f'<rect x="{x}" y="{y}" width="{w}" height="4" fill="#80808033"/>')
+        total = sum(n for _, n in parts)
+        room = w - 3 * (len(parts) - 1)
+        bx = x
+        for hue, n in parts:
+            sw = n / total * room
+            s.parts.append(f'<rect x="{bx:.1f}" y="{y}" width="{sw:.1f}" height="4" fill="{HUES[hue]}"/>')
+            bx += sw + 3
+
+    # -- the pane
+    X, PW, PH = 24, W - 48, 448
+    s.parts.append(f'<rect class="panel" x="{X}" y="24" width="{PW}" height="{PH}" rx="10"/>')
+    s.rect(X, 24, PW, PH, "rule", 1, filled=False)
+    s.text(X + 20, 54, "Skills & tools", 14, "sans")
+    R0 = X + PW - 20
+    s.parts.append(f'<path class="muts" d="M{R0 - 4} 44 l8 8 m-8 0 l8 -8" stroke-width="1.5" fill="none"/>')
+    s.parts.append(f'<path class="muts" d="M{R0 - 34} 52 l8 -8 m-5 0 h5 v5 m-8 3 v5 h5" stroke-width="1.5" fill="none"/>')
+    s.parts.append(f'<path class="rule" d="M{X} 72.5 H{X + PW}" stroke-width="1"/>')
+
+    CW, GAP = (PW - 40 - 40) // 2, 40
+    A, B = X + 20, X + 20 + CW + GAP
+
+    def row(x, y, hue, name, figure, aside=None, about=None, detail=None, hovered=False):
+        if hovered:
+            s.parts.append(f'<rect class="hover" x="{x - 8}" y="{y - 19}" width="{CW + 16}" height="{46 if detail else 28}" rx="6"/>')
+        if hue:
+            square(x, y, hue)
+        nx = x + 20
+        s.text(nx, y, name, 14, "sans")
+        ax = nx + width(name, 14, "sans")
+        if aside:
+            s.text(ax, y, f" · {aside}", 14, "sans", "mut")
+            ax += width(f" · {aside}", 14, "sans")
+        if about:
+            s.text(ax + 16, y, about, 13, "sans", "mut")
+        s.text(x + CW, y, figure, 14, "sans", "mut", "end")
+        if detail:
+            s.text(nx, y + 18, detail, 13, "sans", "mut")
+
+    # left: the last reply
+    s.text(A, 104, "Last reply", 14, "sans", "mut")
+    s.text(A + CW, 104, "12 calls", 14, "sans", "mut", "end")
+    bar(A, 116, CW, (("skill", 2), ("mcp", 3), ("agent", 1), ("builtin", 6)))
+    row(A, 150, "mcp", "Claude Browser", "3", about="Browses web pages in a pane inside the app.",
+        detail="Called navigate ×2, read_page", hovered=True)
+    row(A, 196, "skill", "humanizer", "1")
+    row(A, 224, "skill", "pdf", "1", aside="anthropic-skills")
+    row(A, 252, "agent", "claude-code-guide", "1", detail="Built-in skill-usage visibility")
+    row(A, 298, "builtin", "Built-in tools", "6", detail="Bash ×4 · Read ×2")
+
+    # right: the whole chat
+    s.text(B, 104, "This chat", 14, "sans", "mut")
+    s.text(B + CW, 104, "35 calls", 14, "sans", "mut", "end")
+    bar(B, 116, CW, (("skill", 3), ("mcp", 6), ("agent", 3), ("builtin", 23)))
+    y = 150
+    for hue, title, n, items in (("skill", "Skills", "3", (("humanizer", "2", None), ("pdf", "1", "anthropic-skills"))),
+                                 ("mcp", "MCP servers", "6", (("Claude Browser", "3", None), ("Zotero", "2", None))),
+                                 ("agent", "Subagents", "3", (("general-purpose", "2", None), ("claude-code-guide", "1", None))),
+                                 ("builtin", "Built-in tools", "23", (("Bash", "14", None),))):
+        row(B, y, hue, title, n)
+        y += 26
+        for name, c, aside in items:
+            hovered = name == "Zotero"
+            row(B, y, None, name, c, aside=aside,
+                about="Searches, reads and annotates your Zotero library." if hovered else None, hovered=hovered)
+            y += 26
+        y += 10
+
+    # -- the row above the message box, and the box
+    L, LW = 24, W - 48
+    ry = H - 92
+    s.text(L, ry, "Last reply", 12, "sans", "mut")
     x = L + width("Last reply", 12, "sans") + 12
-    for hue, name, extra in (("skill", "humanizer", ""), ("mcp", "Claude Browser", " ×3"),
+    for hue, name, extra in (("mcp", "Claude Browser", " ×3"), ("skill", "humanizer", ""), ("skill", "pdf", ""),
                              ("agent", "claude-code-guide", "")):
-        square(x, 340, hue)
-        s.text(x + 13, 340, name, 12, "sans")
+        s.parts.append(f'<rect x="{x}" y="{ry - 9}" width="8" height="8" rx="1.5" fill="{HUES[hue]}"/>')
+        s.text(x + 13, ry, name, 12, "sans")
         x += 13 + width(name, 12, "sans")
         if extra:
-            s.text(x, 340, extra, 12, "sans", "mut")
+            s.text(x, ry, extra, 12, "sans", "mut")
             x += width(extra, 12, "sans")
         x += 14
-    s.text(L + LW, 340, "Details", 12, "sans", "mut", "end")
-    s.parts.append(f'<rect class="panel" x="{L}" y="356" width="{LW}" height="60" rx="12"/>')
-    s.rect(L, 356, LW, 60, "rule", 1, filled=False)
-    s.text(L + 16, 384, "Reply to Claude", 13, "sans", "mut")
-
-    # -- right: the side pane
-    X, W = 504, 352
-    x0, R = X + 20, X + W - 20
-    s.parts.append(f'<rect class="panel" x="{X}" y="24" width="{W}" height="392" rx="10"/>')
-    s.rect(X, 24, W, 392, "rule", 1, filled=False)
-    s.text(x0, 54, "Skills & tools", 14, "sans")
-    s.parts.append(f'<path class="muts" d="M{R - 4} 44 l8 8 m-8 0 l8 -8" stroke-width="1.5" fill="none"/>')
-    s.parts.append(f'<path class="muts" d="M{R - 34} 52 l8 -8 m-5 0 h5 v5 m-8 3 v5 h5" '
-                   f'stroke-width="1.5" fill="none"/>')
-    s.parts.append(f'<path class="rule" d="M{X} 72.5 H{X + W}" stroke-width="1"/>')
-
-    def row(y, hue, name, figure, aside=None):
-        square(x0, y, hue)
-        s.text(x0 + 16, y, name, 14, "sans")
-        if aside:
-            s.text(x0 + 16 + width(name, 14, "sans"), y, f" · {aside}", 14, "sans", "mut")
-        s.text(R, y, figure, 14, "sans", "mut", "end")
-
-    s.text(x0, 102, "Last reply", 14, "sans-bold")
-    row(130, "skill", "humanizer", "1")
-    s.parts.append(f'<rect class="hover" x="{X + 10}" y="142" width="{W - 20}" height="48" rx="6"/>')
-    row(162, "mcp", "Claude Browser", "3")
-    s.text(x0 + 16, 181, "Called navigate ×2, read_page", 12, "sans", "mut")
-    row(212, "agent", "claude-code-guide", "1")
-    s.text(x0, 236, "Built-in: Bash ×4, Read ×2", 12, "sans", "mut")
-
-    s.text(x0, 274, "This chat", 14, "sans-bold")
-    bw, by = R - x0, 288
-    s.parts.append(f'<rect x="{x0}" y="{by}" width="{bw}" height="4" rx="2" fill="#8080802e"/>')
-    bx = x0
-    for hue, n in (("skill", 3), ("mcp", 5), ("agent", 1)):
-        w = n / 9 * bw
-        s.parts.append(f'<rect x="{bx:.1f}" y="{by}" width="{w - 2:.1f}" height="4" rx="2" fill="{HUES[hue]}"/>')
-        bx += w
-    for i, (hue, name, n) in enumerate((("skill", "Skills", "3"), ("mcp", "MCP servers", "2"),
-                                        ("agent", "Subagents", "1"), ("none", "Plugins", "2"))):
-        row(320 + i * 24, hue, name, n)
-
-    # the pointer over the hovered row
-    px, py = X + 236, 166
-    s.parts.append(f'<path class="ink" d="M{px} {py} l0 15 l4 -4 l3 7 l2.5 -1 l-3 -7 l5.5 0 z"/>')
+    s.text(L + LW, ry, "Details", 12, "sans", "mut", "end")
+    s.parts.append(f'<rect class="panel" x="{L}" y="{ry + 14}" width="{LW}" height="52" rx="12"/>')
+    s.rect(L, ry + 14, LW, 52, "rule", 1, filled=False)
+    s.text(L + 16, ry + 45, "Reply to Claude", 13, "sans", "mut")
     s.save("loadout.svg")
 
 

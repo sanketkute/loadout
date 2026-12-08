@@ -30,8 +30,10 @@ declare module 'claude-code' {
       total: Shaped<Use[]>
       /** MCP server key in tool names -> the name /mcp shows. */
       labels: Shaped<Record<string, string>>
-      /** Skill name -> its description. */
+      /** `skill:pdf`, `mcp:zotero`, `agent:Explore`, `plugin:prisma`, `tool:Bash` -> one sentence on what it is. */
       about: Shaped<Record<string, string>>
+      /** Built-in tools the whole chat called, by name. */
+      builtinTotal: Shaped<Record<string, number>>
     }
   }
 }

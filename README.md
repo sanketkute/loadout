@@ -21,29 +21,32 @@ Add marketplace with `sanketkute/loadout`, then Add plugin.
 
 ## What it shows
 
-The row above the message box after a reply, and the side pane that Details or `/loadout` opens,
-with the pointer on one row:
+The side pane that Details or `/loadout` opens, with the pointer on two rows, and the row above
+the message box:
 
-![The row above the message box lists the last reply's skill, MCP server and subagent; the side pane shows them with counts for the chat.](docs/img/loadout.svg)
+![The side pane lists the last reply beside the whole chat, with a one-line description on the hovered row; the row above the message box names the last reply.](docs/img/loadout.svg)
 
-In the pane, each row of the last reply has a square in its kind's colour, its name, the plugin
-that ships it in grey, and how often it ran. Hover over a row to see the skill's description,
-the MCP tools Claude called (`Called search_items ×3`) or the task it gave the subagent.
+The row shows up once a reply has used a skill, an MCP server or a subagent. Names that do not
+fit become `+3`.
 
-Under "This chat", the bar splits every use by kind, and the rows below it count the skills, MCP
-servers, subagents and plugins so far. Hover over one to see their names.
+In the pane, "Last reply" lists what the reply used, most used first: a square in its kind's
+colour, the name, the plugin that ships it in grey, and how often it ran. A grey line under a
+row says what it was for in that reply (`Called search_items ×3`, or the task given to a
+subagent), and built-in tools such as Bash and Read share one grey row. "This chat" groups
+everything used so far by kind, then the plugins it came from. Each column opens with its
+total and a bar split by kind. In a wide pane the two sit side by side.
 
-Counted:
+Hover over any row for one sentence on what it is:
 
-- skills, whether typed as `/name`, run by Claude or preloaded into a subagent
-- MCP tools, per server, with the name `/mcp` shows (`Zotero`, `Google Drive`)
-- subagents started with the Agent tool, by type (`claude-code-guide`)
+- a skill: its own description
+- a subagent: the line Claude is given for that agent type
+- a built-in tool: the first sentence of its description
+- an MCP server or a plugin: a sentence Haiku writes from its tools and skills, once per server
+  or plugin, then kept across sessions
 
-Built-in tools such as Read, Bash and Edit get one grey line under the last reply
-(`Built-in: Bash ×4, Read`), not rows of their own. Not shown at all: the desktop app's own
-`ccd_*` servers, and plugins that only run hooks, since those make no tool call. `/clear`
-empties both lists. The mod runs in Claude Code only (desktop Code tab, terminal, VS Code), not
-in the claude.ai chat.
+Not shown: the desktop app's own `ccd_*` servers, and plugins that only run hooks, since those
+make no tool call. `/clear` empties both lists. The mod runs in Claude Code only (desktop Code
+tab, terminal, VS Code), not in the claude.ai chat.
 
 ## How it gets the list
 

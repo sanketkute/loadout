@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-const pane = (placement: 'widget' | 'dock') =>
+const pane = (columns = 40) =>
   ({
     plugin: 'loadout',
     component: 'Pane',
@@ -8,15 +8,16 @@ const pane = (placement: 'widget' | 'dock') =>
     props: {
       title: 'Skills & tools',
       isFocused: false,
-      bodyColumns: 40,
-      placement,
-      scroll: { offset: 0, bodyRows: 20 },
+      bodyColumns: columns,
+      placement: 'dock',
+      scroll: { offset: 0, bodyRows: 40 },
       view: {},
     },
   }) as const
 
 type Body = Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>
 type On = Parameters<Body>[1]
+type Mounted = Awaited<ReturnType<Parameters<Body>[0]['ui']['mount']>>
 
 /** A tool call by name; names outside this machine's tool list included. */
 const call = (tool: string, input: Record<string, unknown> = {}) =>
@@ -30,6 +31,7 @@ const engine = (on: On, skillRun?: { entered: () => void; done: Promise<void> })
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('skill.prompt', (_, e) => ({ text: e.text }))
+  on('agent.offer', () => ({ isOffered: true }))
   on('tool.call', async (_, e) => {
     if (String(e.tool) === 'mcp__blocked__run') return { deny: 'blocked' }
     if (e.tool === 'Skill' && skillRun) {
@@ -39,6 +41,16 @@ const engine = (on: On, skillRun?: { entered: () => void; done: Promise<void> })
 
     return { result: {} }
   })
+  on('tool.list', () => ({
+    value: [
+      { name: 'Bash', description: 'Runs a shell command. It waits for it to end.', mcp: false },
+      { name: 'mcp__zotero__search', description: 'Searches the library.', mcp: true },
+    ],
+  }) as never)
+  on('command.list', () => ({ value: [] }))
+  on('model.complete', () => ({
+    value: { isAnswered: true, text: 'Searches and reads your Zotero library.', usage: {}, model: 'haiku' },
+  }) as never)
   on('session.usage', () => ({
     value: {
       context: {
@@ -53,7 +65,11 @@ const engine = (on: On, skillRun?: { entered: () => void; done: Promise<void> })
 
 const done = { answer: '', durationMs: 1, isAborted: false, reason: 'answer' } as const
 
-test('the last reply lists its skills, plugins, MCP servers and subagents', async ($, on) => {
+/** Every text a pane drew, one per line. */
+const drawn = async (ui: Pick<Mounted, 'findAll'>) =>
+  (await ui.findAll({ type: 'Text' })).map(one => one.text).join('\n')
+
+test('the last reply lists its skills, plugins, MCP servers, subagents and built-in tools', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.turn.start({ text: 'hi', turnId: 't1' })
@@ -68,20 +84,44 @@ test('the last reply lists its skills, plugins, MCP servers and subagents', asyn
   await $.turn.complete({ ...done, turnId: 't1' })
 
   for (const surface of ['desktop', 'terminal'] as const) {
-    const ui = await $.ui.mount({ ...pane('widget'), surface })
-    expect(await ui.find({ type: 'Text', text: /^Last reply$/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /humanizer/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /Prisma-Local/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /claude-code-guide/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /blocked|ccd/ })).toBeFalsy()
-    // Built-in tools are not rows, but the reply says it used them.
-    expect(await ui.find({ type: 'Text', text: /^Built-in: Bash$/ })).toBeTruthy()
-    // Shown on hover: an MCP server's tools, a subagent's task.
-    expect(await ui.find({ type: 'Text', text: /^Called search ×2$/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /^Look up hooks$/ })).toBeTruthy()
-    expect(await ui.find({ type: 'Text', text: /Plugins$/ })).toBeTruthy()
+    const ui = await $.ui.mount({ ...pane(), surface })
+    const text = await drawn(ui)
+    for (const part of ['Last reply', 'humanizer', 'Prisma-Local', 'claude-code-guide', 'Plugins',
+                        'Built-in tools', 'Called search ×2', 'Look up hooks', '6 calls']) {
+      expect(text).toContain(part)
+    }
+    expect(text).not.toMatch(/blocked|ccd/)
     await ui.unmount()
   }
+})
+
+test('hovering a row shows what it is, in one sentence', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.agent.offer({
+    agent: 'claude-code-guide',
+    description: 'Answers questions about Claude Code. Use it for hooks and settings.',
+    source: 'built-in',
+    provider: { plugin: 'engine', tier: 'core' },
+  } as never)
+  await $.turn.start({ text: 'hi', turnId: 't1' })
+  await $.tool.call(call('mcp__zotero__search'))
+  await $.tool.call({ tool: 'Agent', description: 'Look up hooks', prompt: 'p', subagent_type: 'claude-code-guide' })
+  await $.tool.call({ tool: 'Bash', command: 'ls' })
+  await $.turn.complete({ ...done, turnId: 't1' })
+
+  const ui = await $.ui.mount({ ...pane(), surface: 'desktop' })
+  const text = await drawn(ui)
+  // A subagent's own listing, a built-in tool's description, a model's line for a server.
+  expect(text).toContain('Answers questions about Claude Code.')
+  expect(text).not.toContain('Use it for hooks')
+  expect(text).toContain('Runs a shell command.')
+  expect(text).toContain('Searches and reads your Zotero library.')
+  // Hidden until the pointer is on its row.
+  const card = (await ui.findAll({ type: 'Box' })).find(box =>
+    (box.props as { display?: string }).display === 'none')
+  expect(card).toBeTruthy()
+  await ui.unmount()
 })
 
 test('a new reply starts empty; the chat total keeps every reply', async ($, on) => {
@@ -94,18 +134,16 @@ test('a new reply starts empty; the chat total keeps every reply', async ($, on)
   await $.skill.prompt({ skill: 'eli5', text: 'x' })
   await $.turn.start({ text: '/eli5', turnId: 't2' })
 
-  const widget = await $.ui.mount({ ...pane('widget'), surface: 'desktop' })
-  expect(await widget.find({ type: 'Text', text: /^This reply$/ })).toBeTruthy()
-  expect(await widget.find({ type: 'Text', text: /eli5/ })).toBeTruthy()
-  // pdf belongs to the first reply: only the chat's skill list names it now.
-  const pdf = await widget.findAll({ type: 'Text', text: /pdf/ })
-  expect(pdf.map(one => one.text)).toEqual(['pdf, eli5'])
-  await widget.unmount()
-
-  const full = await $.ui.mount({ ...pane('dock'), surface: 'desktop' })
-  expect(await full.find({ type: 'Text', text: /^This chat$/ })).toBeTruthy()
-  expect(await full.find({ type: 'Text', text: /pdf/ })).toBeTruthy()
-  await full.unmount()
+  const ui = await $.ui.mount({ ...pane(), surface: 'terminal' })
+  const text = await drawn(ui)
+  expect(text).toContain('This reply')
+  // pdf belongs to the first reply: the reply lists eli5 alone, the chat lists both.
+  const [replyPart, chatPart] = text.split('This chat')
+  expect(replyPart).toContain('eli5')
+  expect(replyPart).not.toContain('pdf')
+  expect(chatPart).toContain('pdf')
+  expect(chatPart).toContain('eli5')
+  await ui.unmount()
 })
 
 test('/clear empties both lists', async ($, on) => {
@@ -114,12 +152,14 @@ test('/clear empties both lists', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.turn.start({ text: 'one', turnId: 't1' })
   await $.skill.prompt({ skill: 'pdf', text: 'x' })
+  await $.tool.call({ tool: 'Bash', command: 'ls' })
   await $.turn.complete({ ...done, turnId: 't1' })
   await $.session.end({ reason: 'clear', sessionId: 's', resume: { id: 's' } })
 
-  const ui = await $.ui.mount({ ...pane('dock'), surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /pdf/ })).toBeFalsy()
-  expect(await ui.find({ type: 'Text', text: /^Nothing used yet$/ })).toBeTruthy()
+  const ui = await $.ui.mount({ ...pane(), surface: 'desktop' })
+  const text = await drawn(ui)
+  expect(text).not.toMatch(/pdf|Bash|Built-in/)
+  expect(text.match(/Nothing yet/g)?.length).toBe(2)
   await ui.unmount()
 })
 
@@ -139,13 +179,35 @@ test('a skill Claude runs is counted once', async ($, on) => {
   await running
   await $.turn.complete({ ...done, turnId: 't1' })
 
-  const ui = await $.ui.mount({ ...pane('widget'), surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /anthropic-skills/ })).toBeTruthy()
-  // Run once, not twice: the row's figure, the skill count and the plugin count are each 1.
-  const ones = await ui.findAll({ type: 'Text', text: /^1$/ })
-  expect(ones.length).toBe(3)
-  expect(await ui.find({ type: 'Text', text: /^2$/ })).toBeFalsy()
+  const ui = await $.ui.mount({ ...pane(), surface: 'terminal' })
+  const text = await drawn(ui)
+  expect(text).toContain('1 call')
+  expect(text).not.toContain('2 calls')
   await ui.unmount()
+})
+
+test('a wide pane lays the last reply and the chat side by side', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.turn.start({ text: 'hi', turnId: 't1' })
+  await $.skill.prompt({ skill: 'pdf', text: 'x' })
+  await $.tool.call(call('mcp__zotero__search'))
+  await $.turn.complete({ ...done, turnId: 't1' })
+
+  const direction = async (ui: Pick<Mounted, 'findAll'>) =>
+    ((await ui.findAll({ type: 'Box' }))[0]?.props as { flexDirection?: string }).flexDirection
+
+  const narrow = await $.ui.mount({ ...pane(40), surface: 'desktop' })
+  expect(await direction(narrow)).toBe('column')
+  await narrow.unmount()
+
+  const wide = await $.ui.mount({ ...pane(140), surface: 'desktop' })
+  expect(await direction(wide)).toBe('row')
+  // On desktop each column opens with a bar of what made it.
+  const bars = (await wide.findAll({ type: 'Svg' })).filter(svg =>
+    (svg.props as { height?: number }).height === 4)
+  expect(bars.length).toBe(2)
+  await wide.unmount()
 })
 
 const band = {
@@ -173,7 +235,19 @@ test('the row above the prompt names the last reply at a glance', async ($, on) 
   }
 })
 
-test('before any reply the row above the prompt stays away', async ($, on) => {
+test('a narrow row above the prompt counts what does not fit', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.turn.start({ text: 'hi', turnId: 't1' })
+  for (const skill of ['humanizer', 'readme', 'eli5', 'gitlab-ticket']) await $.skill.prompt({ skill, text: 'x' })
+  await $.turn.complete({ ...done, turnId: 't1' })
+
+  const ui = await $.ui.mount({ ...band, props: { ...band.props, bodyColumns: 50 }, surface: 'desktop' } as never)
+  expect(await ui.find({ type: 'Text', text: /\+\d$/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('the row above the prompt stays away until a reply uses something', async ($, on) => {
   engine(on)
   on('ui.render', ($, e) => {
     const { Text } = $.ui.resolve(e)
@@ -181,6 +255,10 @@ test('before any reply the row above the prompt stays away', async ($, on) => {
     return <Text>engine</Text>
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  // A reply that used only built-in tools leaves it away too.
+  await $.turn.start({ text: 'hi', turnId: 't1' })
+  await $.tool.call({ tool: 'Bash', command: 'ls' })
+  await $.turn.complete({ ...done, turnId: 't1' })
   const ui = await $.ui.mount({ ...band, surface: 'desktop' } as never)
   expect(await ui.find({ type: 'Text', text: /Last reply/ })).toBeFalsy()
   await ui.unmount()
