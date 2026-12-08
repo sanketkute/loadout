@@ -1,6 +1,6 @@
 {
   "name": "loadout",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Shows which skills, plugins, MCP servers and subagents Claude used in the last reply and in the whole chat",
   "author": { "name": "sanketkute" },
   "types": "./types/index.d.ts"
