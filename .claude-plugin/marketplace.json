@@ -1,0 +1,6 @@
+{
+  "name": "loadout",
+  "description": "loadout: see which skills, plugins, MCP servers and subagents Claude used in each reply",
+  "owner": { "name": "sanketkute" },
+  "plugins": [{ "name": "loadout", "source": "./" }]
+}
